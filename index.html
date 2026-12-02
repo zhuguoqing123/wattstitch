@@ -72,6 +72,7 @@
   button.primary:hover { background: var(--teal-dark); }
   button.remove { padding: 9px 11px; color: var(--red); }
   .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; }
+  .table-scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
   th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   th:first-child, td:first-child { text-align: left; }
@@ -127,8 +128,12 @@
   @media (max-width: 720px) {
     .compare { grid-template-columns: 1fr; }
     .room-row { grid-template-columns: 1fr .6fr .6fr auto; }
-    .bar-row { grid-template-columns: 120px 1fr 90px; }
+    .bar-row { grid-template-columns: 96px 1fr 84px; gap: 8px; font-size: 13px; }
     h1 { font-size: 28px; }
+    .wrap { padding: 0 14px; }
+    .stat .v { font-size: 20px; }
+    th, td { padding: 8px 6px; font-size: 13px; }
+    .meter-readout .big { font-size: 24px; }
     section { padding: 18px; }
   }
 </style>
@@ -156,7 +161,7 @@
       (the band HVAC salespeople actually size with) and matched to the smallest standard indoor unit
       (18/22/25/28/32/36) that covers it. Sizing defaults to 220 W/m² — size for the hottest day, because
       an undersized unit is the one customers call about in August. A room whose load exceeds the largest
-      single unit (3,600 W) is split into two matched units instead of pretending one box is enough.
+      single unit (3,600 W) is split into the fewest matched units that cover it (for example 2 × 25) instead of pretending one box is enough.
       1 pi （匹） ≈ 2500 W of nominal cooling.</p>
 
     <div class="coeff-row">
@@ -171,12 +176,14 @@
       <button id="load-sample-rooms" type="button">Load sample: four-room apartment</button>
     </div>
 
+    <div class="table-scroll">
     <table aria-label="Sizing results">
       <thead>
-        <tr><th>Room</th><th>Area</th><th>Load range</th><th>Indoor unit</th></tr>
+        <tr><th>Room</th><th>Area</th><th>Load range</th><th>Design load</th><th>Indoor unit</th></tr>
       </thead>
       <tbody id="sizing-body"></tbody>
     </table>
+    </div>
 
     <div class="summary">
       <div class="stat"><div class="k">Total area</div><div class="v" id="sum-area">—</div><div class="s">conditioned rooms only</div></div>
@@ -292,6 +299,7 @@ import {
 } from './app-core.js';
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ---------- Sizing ----------
@@ -305,10 +313,10 @@ function renderRoomInputs() {
     const row = document.createElement('div');
     row.className = 'room-row';
     row.innerHTML = `
-      <div><label>Room name</label><input type="text" data-f="name" value="${room.name.replace(/"/g, '&quot;')}"></div>
-      <div><label>Length (m)</label><input type="number" data-f="lengthM" min="0" step="0.1" value="${room.lengthM}"></div>
-      <div><label>Width (m)</label><input type="number" data-f="widthM" min="0" step="0.1" value="${room.widthM}"></div>
-      <button type="button" class="remove" title="Remove room">✕</button>`;
+      <div><label>Room name</label><input type="text" data-f="name" aria-label="Room name" value="${esc(room.name)}"></div>
+      <div><label>Length (m)</label><input type="number" data-f="lengthM" aria-label="Length (m)" min="0" step="0.1" value="${room.lengthM}"></div>
+      <div><label>Width (m)</label><input type="number" data-f="widthM" aria-label="Width (m)" min="0" step="0.1" value="${room.widthM}"></div>
+      <button type="button" class="remove" title="Remove room" aria-label="Remove room">✕</button>`;
     row.querySelectorAll('input').forEach(inp => {
       inp.addEventListener('input', () => {
         const f = inp.dataset.f;
@@ -328,9 +336,10 @@ function renderSizing() {
   const home = sizeHome(rooms, coeff);
   $('sizing-body').innerHTML = home.rooms.map(r => `
     <tr>
-      <td>${r.name || 'Room'}${r.split ? ' <span class="split-flag">split</span>' : ''}</td>
+      <td>${esc(r.name) || 'Room'}${r.split ? ' <span class="split-flag">split</span>' : ''}</td>
       <td>${fmt(r.area, 1)} m²</td>
       <td>${fmt(r.loadMin)}–${fmt(r.loadMax)} W</td>
+      <td>${fmt(r.loadAtCoeff)} W</td>
       <td><strong>${r.tierLabel}</strong> · ${fmt(r.tierW)} W · ≈${wToPi(r.tierW).toFixed(1)} pi</td>
     </tr>`).join('');
   $('sum-area').textContent = `${fmt(home.totalArea, 1)} m²`;
