@@ -13,7 +13,7 @@ Three tools HVAC salespeople actually need, stitched into one page:
    compared on summer energy, winter noise, and fit, with a rule-based
    recommendation for your home.
 
-**Live demo:** [DEMO_URL] · **Video:** [VIDEO_URL]
+**Live demo:** https://zhuguoqing123.github.io/wattstitch/ · **Video:** [VIDEO_URL]
 
 Built spec-first with [Kiro](https://kiro.dev) for Kiroween 2026 (Frankenstein
 track): requirements, design, and tasks live in [`.kiro/specs/wattstitch`](.kiro/specs/wattstitch),
