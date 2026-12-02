@@ -1,0 +1,1 @@
+{"description":"HVAC sizing + meter-truth lab: room cooling-load sizing, cumulative-meter truth checker, and VRF vs air-to-water recommendation.","license":"MIT","name":"wattstitch","private":true,"scripts":{"test":"node tests/run.mjs"},"type":"module","version":"1.0.0"}

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WattStitch — HVAC sizing + meter-truth lab</title>
+<meta name="description" content="Room-by-room cooling-load sizing, a meter-truth checker that exposes why cumulative-counter math lies, and a VRF-vs-air-to-water comparison grounded in field data. Built spec-first with Kiro.">
+<style>
+  :root {
+    --bg: #f6f7f5;
+    --surface: #ffffff;
+    --ink: #1c2420;
+    --muted: #5c6a63;
+    --line: #dde3de;
+    --teal: #0f766e;
+    --teal-dark: #115e59;
+    --amber: #b45309;
+    --amber-bg: #fdf3e3;
+    --teal-bg: #e6f4f1;
+    --red: #b91c1c;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.55;
+  }
+  header {
+    background: linear-gradient(135deg, #0b3b37, #0f766e);
+    color: #fff;
+    padding: 40px 20px 30px;
+  }
+  .wrap { max-width: 1020px; margin: 0 auto; padding: 0 20px; }
+  header .wrap { padding: 0; }
+  h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: .5px; }
+  h1 .stitch { color: #fbbf24; }
+  .tagline { margin: 0 0 4px; font-size: 17px; opacity: .95; }
+  .tagline-zh { margin: 0 0 18px; font-size: 14px; opacity: .75; }
+  nav { display: flex; gap: 10px; flex-wrap: wrap; }
+  nav a {
+    color: #fff; text-decoration: none; font-size: 14px;
+    border: 1px solid rgba(255,255,255,.45); border-radius: 999px; padding: 6px 14px;
+  }
+  nav a:hover { background: rgba(255,255,255,.14); }
+  main { padding: 28px 0 10px; }
+  section {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 24px; margin-bottom: 24px;
+  }
+  h2 { margin: 0 0 4px; font-size: 22px; }
+  h2 .zh { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .lede { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
+  .room-row {
+    display: grid; grid-template-columns: 1.4fr .7fr .7fr auto; gap: 10px;
+    align-items: end; margin-bottom: 10px;
+  }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--line);
+    border-radius: 9px; font-size: 15px; background: #fff; color: var(--ink);
+  }
+  textarea { min-height: 84px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  button {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 9px; padding: 9px 16px; font-size: 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--teal); color: var(--teal-dark); }
+  button.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
+  button.primary:hover { background: var(--teal-dark); }
+  button.remove { padding: 9px 11px; color: var(--red); }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+  th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .summary {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px;
+  }
+  .stat { background: var(--teal-bg); border-radius: 12px; padding: 14px 16px; }
+  .stat .k { font-size: 12px; color: var(--teal-dark); text-transform: uppercase; letter-spacing: .4px; }
+  .stat .v { font-size: 24px; font-weight: 700; margin-top: 2px; }
+  .stat .s { font-size: 12px; color: var(--muted); }
+  .note { font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .hint-flag { color: var(--amber); font-size: 12px; }
+  .bars { margin-top: 18px; }
+  .bar-row { display: grid; grid-template-columns: 170px 1fr 110px; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+  .bar-track { background: #eef1ee; border-radius: 8px; height: 26px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 8px; }
+  .bar-fill.truth { background: var(--teal); }
+  .bar-fill.lie { background: #d97706; }
+  .callout {
+    background: var(--amber-bg); border: 1px solid #f3ddba; border-radius: 12px;
+    padding: 14px 16px; margin-top: 16px; font-size: 15px;
+  }
+  .callout strong { color: var(--amber); }
+  .chart-box { margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .chart-box svg { width: 100%; height: auto; display: block; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 6px; }
+  .sys-card { border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .sys-card h3 { margin: 0 0 2px; font-size: 17px; }
+  .sys-card .zh-name { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+  .sys-card dl { margin: 0; font-size: 14px; }
+  .sys-card dt { font-weight: 600; margin-top: 10px; }
+  .sys-card dd { margin: 2px 0 0; color: #33413a; }
+  .verdict-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 18px; align-items: end; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; padding-bottom: 9px; }
+  .check input { width: 18px; height: 18px; }
+  .coeff-row { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; flex-wrap: wrap; }
+  .coeff-row input[type="range"] { flex: 1 1 220px; accent-color: var(--teal); }
+  .coeff-val { font-weight: 700; color: var(--teal-dark); min-width: 92px; }
+  .split-flag { color: var(--amber); font-size: 12px; font-weight: 600; }
+  .meter-toggle { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .meter-toggle button.active { background: var(--teal); border-color: var(--teal); color: #fff; }
+  .meter-readout { margin-top: 12px; font-size: 15px; }
+  .meter-readout .big { font-size: 30px; font-weight: 800; color: var(--teal-dark); }
+  .meter-readout .big.lie { color: var(--amber); }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .chips button { border-radius: 999px; }
+  .chips button.active { background: var(--teal); border-color: var(--teal); color: #fff; }
+  .verdict { margin-top: 16px; border-radius: 12px; padding: 16px; background: var(--teal-bg); }
+  .verdict .pick { font-size: 19px; font-weight: 700; color: var(--teal-dark); }
+  .verdict ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+  footer { color: var(--muted); font-size: 13px; padding: 6px 0 36px; text-align: center; }
+  @media (max-width: 720px) {
+    .compare { grid-template-columns: 1fr; }
+    .room-row { grid-template-columns: 1fr .6fr .6fr auto; }
+    .bar-row { grid-template-columns: 120px 1fr 90px; }
+    h1 { font-size: 28px; }
+    section { padding: 18px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Watt<span class="stitch">Stitch</span></h1>
+    <p class="tagline">HVAC sizing + meter-truth lab — three field tools stitched into one page.</p>
+    <p class="tagline-zh">暖通选型与电表真相实验室 · Built spec-first with Kiro for Kiroween 2026</p>
+    <nav>
+      <a href="#sizing">1 · Room sizing</a>
+      <a href="#meter">2 · Meter truth</a>
+      <a href="#choice">3 · Compare</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ 1 · Sizing ============ -->
+  <section id="sizing">
+    <h2>Room-by-room sizing<span class="zh">户型选型</span></h2>
+    <p class="lede">Enter each room's length and width. Cooling load is estimated at 180–220 W/m²
+      (the band HVAC salespeople actually size with) and matched to the smallest standard indoor unit
+      (18/22/25/28/32/36) that covers it. Sizing defaults to 220 W/m² — size for the hottest day, because
+      an undersized unit is the one customers call about in August. A room whose load exceeds the largest
+      single unit (3,600 W) is split into two matched units instead of pretending one box is enough.
+      1 pi （匹） ≈ 2500 W of nominal cooling.</p>
+
+    <div class="coeff-row">
+      <label for="coeff" style="margin:0">Sizing coefficient</label>
+      <input type="range" id="coeff" min="180" max="220" step="1" value="220">
+      <span class="coeff-val" id="coeff-val">220 W/m²</span>
+    </div>
+
+    <div id="rooms"></div>
+    <div class="btn-row">
+      <button id="add-room" type="button">+ Add room</button>
+      <button id="load-sample-rooms" type="button">Load sample: four-room apartment</button>
+    </div>
+
+    <table aria-label="Sizing results">
+      <thead>
+        <tr><th>Room</th><th>Area</th><th>Load range</th><th>Indoor unit</th></tr>
+      </thead>
+      <tbody id="sizing-body"></tbody>
+    </table>
+
+    <div class="summary">
+      <div class="stat"><div class="k">Total area</div><div class="v" id="sum-area">—</div><div class="s">conditioned rooms only</div></div>
+      <div class="stat"><div class="k">Design load</div><div class="v" id="sum-load">—</div><div class="s" id="sum-load-sub">at 220 W/m²</div></div>
+      <div class="stat"><div class="k">Suggested outdoor unit</div><div class="v" id="sum-outdoor">—</div><div class="s">connected load × 0.85 simultaneity</div></div>
+    </div>
+    <p class="note">Drag the coefficient down for shaded or north-facing rooms and watch every pick update.
+      Rooms marked <span class="split-flag">split</span> need more than one indoor unit at this coefficient.
+      This is a sizing aid, not a substitute for a full heat-load calculation.</p>
+  </section>
+
+  <!-- ============ 2 · Meter truth ============ -->
+  <section id="meter">
+    <h2>Meter truth<span class="zh">电表真相</span></h2>
+    <p class="lede">A cumulative kWh meter should never go down — but real sensors glitch and dip
+      (a rebooting device briefly reports 0 or a stale value). Paste cumulative readings below.
+      <strong>Delta</strong> (last − first) is the truth. Prometheus <strong>increase()</strong> assumes
+      every decrease is a counter reset to zero, so after each dip it counts the whole climb back —
+      including the entire pre-dip total — as fresh consumption. Found the hard way in Home Assistant field data.</p>
+
+    <label for="readings">Cumulative meter readings (kWh), separated by spaces or commas</label>
+    <textarea id="readings" spellcheck="false"></textarea>
+    <div class="btn-row">
+      <button id="load-sample-meter" type="button">Load sample week</button>
+      <button id="analyze-meter" type="button" class="primary">Analyze</button>
+    </div>
+
+    <div class="meter-toggle" role="group" aria-label="Meter method">
+      <button id="toggle-increase" type="button">increase()</button>
+      <button id="toggle-delta" type="button" class="active">Delta</button>
+    </div>
+    <div class="meter-readout" id="meter-readout"></div>
+
+    <div class="bars" id="meter-bars"></div>
+    <div class="callout" id="meter-callout"></div>
+    <div class="chart-box" id="meter-chart" aria-label="Meter readings chart"></div>
+    <p class="note">Red markers are glitches — moments the cumulative counter went backwards.
+      For a meter that never truly resets, energy over the window is simply last − first.
+      increase() re-counts the whole climb back after each glitch, inventing consumption that never happened.</p>
+  </section>
+
+  <!-- ============ 3 · System choice ============ -->
+  <section id="choice">
+    <h2>Which system?<span class="zh">天氟地水 vs 天水地水</span></h2>
+    <p class="lede">The two dominant whole-home heat-pump layouts in China, compared on the three things
+      customers actually ask about: summer bills, winter noise, and fit.</p>
+
+    <div class="compare">
+      <div class="sys-card">
+        <h3>VRF + hydronic floor</h3>
+        <div class="zh-name">天氟地水 · refrigerant cooling, water floor heating</div>
+        <dl>
+          <dt>How it works</dt>
+          <dd>One outdoor unit feeds refrigerant indoor units for cooling, plus a hydro module that makes hot water for floor heating.</dd>
+          <dt>Summer energy</dt>
+          <dd>Direct-expansion cooling is fast and efficient — typically the lower summer bill of the two.</dd>
+          <dt>Winter noise</dt>
+          <dd>Refrigerant flows through bedroom units in heating season; flow and defrost sounds can be audible on quiet nights.</dd>
+          <dt>Best for</dt>
+          <dd>Apartments and compact houses, roughly under 180 m², where cooling speed matters most.</dd>
+        </dl>
+      </div>
+      <div class="sys-card">
+        <h3>Air-to-water</h3>
+        <div class="zh-name">天水地水 · water carries both cooling and heating</div>
+        <dl>
+          <dt>How it works</dt>
+          <dd>The heat pump makes chilled or hot water; fan coils cool the rooms and the same loop feeds floor heating.</dd>
+          <dt>Summer energy</dt>
+          <dd>Slightly slower to pull down and usually a touch thirstier in peak summer, but very even temperatures.</dd>
+          <dt>Winter noise</dt>
+          <dd>No refrigerant in the rooms at all — the quietest option for light sleepers.</dd>
+          <dt>Best for</dt>
+          <dd>Larger houses (180 m²+), multi-floor homes, and noise-sensitive bedrooms.</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="chips" role="group" aria-label="Home profile">
+      <button id="chip-heating" type="button" aria-pressed="false">Heating-first</button>
+      <button id="chip-light" type="button" aria-pressed="false">Light sleepers</button>
+      <button id="chip-cooling" type="button" aria-pressed="false">Cooling-first</button>
+    </div>
+
+    <div class="verdict-form">
+      <div>
+        <label for="verdict-area">Conditioned area (m²)</label>
+        <input type="number" id="verdict-area" min="0" step="1" value="90">
+      </div>
+      <div>
+        <label for="verdict-floors">Floors</label>
+        <select id="verdict-floors">
+          <option value="1">1 floor</option>
+          <option value="2">2 floors</option>
+          <option value="3">3+ floors</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="verdict-noise"> Bedrooms are noise-sensitive</label>
+    </div>
+    <div class="verdict" id="verdict"></div>
+  </section>
+</main>
+
+<footer>
+  Built spec-first with Kiro — requirements, design, tasks and steering live in <code>/.kiro</code> in the repo.
+  Sample data is desensitized. MIT licensed.
+</footer>
+
+<script type="module">
+import {
+  sizeHome, meterTruth, recommendSystem, wToPi,
+  SAMPLE_ROOMS, SAMPLE_READINGS,
+} from './app-core.js';
+
+const $ = (id) => document.getElementById(id);
+const fmt = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// ---------- Sizing ----------
+let rooms = SAMPLE_ROOMS.map(r => ({ ...r }));
+let coeff = 220;
+
+function renderRoomInputs() {
+  const box = $('rooms');
+  box.innerHTML = '';
+  rooms.forEach((room, i) => {
+    const row = document.createElement('div');
+    row.className = 'room-row';
+    row.innerHTML = `
+      <div><label>Room name</label><input type="text" data-f="name" value="${room.name.replace(/"/g, '&quot;')}"></div>
+      <div><label>Length (m)</label><input type="number" data-f="lengthM" min="0" step="0.1" value="${room.lengthM}"></div>
+      <div><label>Width (m)</label><input type="number" data-f="widthM" min="0" step="0.1" value="${room.widthM}"></div>
+      <button type="button" class="remove" title="Remove room">✕</button>`;
+    row.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const f = inp.dataset.f;
+        rooms[i][f] = f === 'name' ? inp.value : Math.max(0, parseFloat(inp.value) || 0);
+        renderSizing();
+      });
+    });
+    row.querySelector('.remove').addEventListener('click', () => {
+      rooms.splice(i, 1);
+      renderRoomInputs(); renderSizing();
+    });
+    box.appendChild(row);
+  });
+}
+
+function renderSizing() {
+  const home = sizeHome(rooms, coeff);
+  $('sizing-body').innerHTML = home.rooms.map(r => `
+    <tr>
+      <td>${r.name || 'Room'}${r.split ? ' <span class="split-flag">split</span>' : ''}</td>
+      <td>${fmt(r.area, 1)} m²</td>
+      <td>${fmt(r.loadMin)}–${fmt(r.loadMax)} W</td>
+      <td><strong>${r.tierLabel}</strong> · ${fmt(r.tierW)} W · ≈${wToPi(r.tierW).toFixed(1)} pi</td>
+    </tr>`).join('');
+  $('sum-area').textContent = `${fmt(home.totalArea, 1)} m²`;
+  $('sum-load').textContent = `${fmt(home.totalLoadAtCoeff)} W`;
+  $('sum-load-sub').textContent = `at ${coeff} W/m²`;
+  $('sum-outdoor').textContent = `${fmt(home.outdoorSuggestedW)} W`;
+  const va = $('verdict-area');
+  if (document.activeElement !== va) va.value = Math.round(home.totalArea);
+  renderVerdict();
+}
+
+$('coeff').addEventListener('input', () => {
+  coeff = parseInt($('coeff').value, 10) || 220;
+  $('coeff-val').textContent = `${coeff} W/m²`;
+  renderSizing();
+});
+
+$('add-room').addEventListener('click', () => {
+  rooms.push({ name: `Room ${rooms.length + 1}`, lengthM: 3.5, widthM: 3.0 });
+  renderRoomInputs(); renderSizing();
+});
+$('load-sample-rooms').addEventListener('click', () => {
+  rooms = SAMPLE_ROOMS.map(r => ({ ...r }));
+  renderRoomInputs(); renderSizing();
+});
+
+// ---------- Meter truth ----------
+function parseReadings(text) {
+  return text.split(/[\s,;]+/).map(s => parseFloat(s)).filter(n => Number.isFinite(n));
+}
+
+let meterView = 'delta'; // 'delta' | 'increase'
+
+function renderMeter() {
+  const readings = parseReadings($('readings').value);
+  const t = meterTruth(readings);
+  const max = Math.max(t.increaseKwh, t.deltaKwh, 1);
+  $('toggle-increase').classList.toggle('active', meterView === 'increase');
+  $('toggle-delta').classList.toggle('active', meterView === 'delta');
+  $('meter-readout').innerHTML = meterView === 'increase'
+    ? `increase() says: <span class="big lie">${fmt(t.increaseKwh, 1)} kWh</span>`
+    : `Delta says: <span class="big">${fmt(t.deltaKwh, 1)} kWh</span> — the real number`;
+  $('meter-bars').innerHTML = `
+    <div class="bar-row"><span>Delta (truth)</span>
+      <div class="bar-track"><div class="bar-fill truth" style="width:${(t.deltaKwh / max) * 100}%"></div></div>
+      <span>${fmt(t.deltaKwh, 1)} kWh</span></div>
+    <div class="bar-row"><span>increase()</span>
+      <div class="bar-track"><div class="bar-fill lie" style="width:${(t.increaseKwh / max) * 100}%"></div></div>
+      <span>${fmt(t.increaseKwh, 1)} kWh</span></div>`;
+  $('meter-callout').innerHTML = t.dipCount > 0
+    ? `Same meter, same readings: increase() reports <strong>${fmt(t.increaseKwh, 1)} kWh</strong> —
+       about <strong>${t.ratio.toFixed(0)}×</strong> the true ${fmt(t.deltaKwh, 1)} kWh. It treats each of the
+       ${t.dipCount} glitch${t.dipCount === 1 ? '' : 'es'} as a counter reset and re-counts the whole climb back,
+       inventing ${fmt(t.overcountKwh, 1)} kWh that was never consumed.`
+    : `No glitches in this series — both methods agree at ${fmt(t.deltaKwh, 1)} kWh.
+       The lie only appears when the counter glitches backwards.`;
+  renderChart(readings, t);
+}
+
+$('toggle-increase').addEventListener('click', () => { meterView = 'increase'; renderMeter(); });
+$('toggle-delta').addEventListener('click', () => { meterView = 'delta'; renderMeter(); });
+
+function renderChart(readings, t) {
+  const box = $('meter-chart');
+  if (readings.length < 2) { box.innerHTML = '<p class="note">Add at least two readings to see the chart.</p>'; return; }
+  const W = 920, H = 240, pad = 34;
+  const min = Math.min(...readings), max = Math.max(...readings);
+  const span = (max - min) || 1;
+  const x = (i) => pad + (i / (readings.length - 1)) * (W - pad * 2);
+  const y = (v) => H - pad - ((v - min) / span) * (H - pad * 2);
+  const pts = readings.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const dipMarks = t.dips.map(d =>
+    `<circle cx="${x(d.index).toFixed(1)}" cy="${y(readings[d.index]).toFixed(1)}" r="5" fill="#b91c1c"/>
+     <text x="${x(d.index).toFixed(1)}" y="${(y(readings[d.index]) + 20).toFixed(1)}" font-size="11" fill="#b91c1c" text-anchor="middle">−${d.depth.toFixed(0)}</text>`
+  ).join('');
+  box.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative meter readings with dips marked">
+      <polyline points="${pts}" fill="none" stroke="#0f766e" stroke-width="2.5"/>
+      ${dipMarks}
+      <text x="${pad}" y="18" font-size="12" fill="#5c6a63">Cumulative kWh · ${readings.length} readings · red = dip (counter went backwards)</text>
+      <text x="${pad}" y="${H - 8}" font-size="11" fill="#5c6a63">${fmt(min)} kWh</text>
+      <text x="${W - pad}" y="${H - 8}" font-size="11" fill="#5c6a63" text-anchor="end">${fmt(max)} kWh</text>
+    </svg>`;
+}
+
+$('load-sample-meter').addEventListener('click', () => {
+  $('readings').value = SAMPLE_READINGS.join(', ');
+  renderMeter();
+});
+$('analyze-meter').addEventListener('click', renderMeter);
+$('readings').addEventListener('input', renderMeter);
+
+// ---------- Verdict ----------
+const profile = { heatingFirst: false, lightSleepers: false, coolingFirst: false };
+
+function syncChips() {
+  const map = [['chip-heating', 'heatingFirst'], ['chip-light', 'lightSleepers'], ['chip-cooling', 'coolingFirst']];
+  for (const [id, key] of map) {
+    $(id).classList.toggle('active', profile[key]);
+    $(id).setAttribute('aria-pressed', String(profile[key]));
+  }
+}
+
+function renderVerdict() {
+  const rec = recommendSystem({
+    areaM2: Math.max(0, parseFloat($('verdict-area').value) || 0),
+    noiseSensitiveBedrooms: $('verdict-noise').checked,
+    floors: parseInt($('verdict-floors').value, 10) || 1,
+    ...profile,
+  });
+  $('verdict').innerHTML = `
+    <div class="pick">Recommendation: ${rec.label}</div>
+    <ul>${rec.reasons.map(r => `<li>${r}</li>`).join('')}</ul>`;
+}
+
+$('chip-heating').addEventListener('click', () => {
+  profile.heatingFirst = !profile.heatingFirst;
+  if (profile.heatingFirst) profile.coolingFirst = false;
+  syncChips(); renderVerdict();
+});
+$('chip-light').addEventListener('click', () => {
+  profile.lightSleepers = !profile.lightSleepers;
+  if (profile.lightSleepers) profile.coolingFirst = false;
+  syncChips(); renderVerdict();
+});
+$('chip-cooling').addEventListener('click', () => {
+  profile.coolingFirst = !profile.coolingFirst;
+  if (profile.coolingFirst) { profile.heatingFirst = false; profile.lightSleepers = false; }
+  syncChips(); renderVerdict();
+});
+
+['verdict-area', 'verdict-floors', 'verdict-noise'].forEach(id => {
+  $(id).addEventListener('input', renderVerdict);
+  $(id).addEventListener('change', renderVerdict);
+});
+
+// ---------- Init ----------
+renderRoomInputs();
+renderSizing();
+$('readings').value = SAMPLE_READINGS.join(', ');
+renderMeter();
+</script>
+</body>
+</html>
