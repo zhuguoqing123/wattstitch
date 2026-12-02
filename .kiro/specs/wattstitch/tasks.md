@@ -28,6 +28,7 @@
   3,600 W, Prometheus reset-correction meter math with the glitchy sample week,
   profile chips; sample values pinned by tests to the video-script numbers
   - _Requirements: 1.2, 1.3, 2.1, 2.5, 3.2, 3.3_
-- [ ] 9. Publish: public GitHub repo + MIT license + GitHub Pages
+- [x] 9. Publish: public GitHub repo + MIT license + GitHub Pages
   - Verify `/.kiro` is tracked (not gitignored) and the Pages URL opens clean
+  - Done 2026-12-02: https://github.com/zhuguoqing123/wattstitch · https://zhuguoqing123.github.io/wattstitch/
 - [ ] 10. Submission assets: <3 min demo video, Devpost description, blog post
