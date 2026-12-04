@@ -17,6 +17,8 @@ import {
   meterTruth,
   recommendSystem,
   wToPi,
+  PRESETS,
+  exportSheetData,
   SAMPLE_READINGS,
   SAMPLE_ROOMS,
 } from '../app-core.js';
@@ -134,6 +136,44 @@ check('P7 compact', recommendSystem({ areaM2: 90 }).system === 'vrf-hydronic');
 check('P7 heating+light', recommendSystem({ areaM2: 58, heatingFirst: true, lightSleepers: true }).system === 'air-to-water');
 check('P7 cooling-first flips', recommendSystem({ areaM2: 58, coolingFirst: true }).system === 'vrf-hydronic');
 check('P7 pi', wToPi(2500) === 1);
+
+// P8: every preset is loadable — rooms have positive dimensions and the
+// sized home covers each room's design load at the default coefficient.
+for (const preset of PRESETS) {
+  check(`P8 preset ${preset.id} rooms`, preset.rooms.length >= 3);
+  for (const r of preset.rooms) {
+    check(`P8 preset ${preset.id} dims`, r.lengthM > 0 && r.widthM > 0 && typeof r.name === 'string' && r.name.length > 0);
+  }
+  const home = sizeHome(preset.rooms.map(r => ({ ...r })));
+  for (const r of home.rooms) {
+    check(`P8 preset ${preset.id} covers`, r.tierW >= r.loadAtCoeff - 1e-9, `room=${r.name}`);
+  }
+}
+
+// P9: the export sheet is a faithful aggregation of sizeHome — same totals,
+// unit counts add up, and the outdoor suggestion is carried through.
+for (let i = 0; i < 200; i++) {
+  const n = 1 + Math.floor(rand() * 6);
+  const rooms = Array.from({ length: n }, (_, k) => ({
+    name: `Room ${k}`,
+    lengthM: 2 + rand() * 6,
+    widthM: 2 + rand() * 5,
+  }));
+  const coeff = W_PER_M2_MIN + rand() * (W_PER_M2_MAX - W_PER_M2_MIN);
+  const home = sizeHome(rooms, coeff);
+  const sheet = exportSheetData(home, 'Test Co');
+  check('P9 rows', sheet.rows.length === n);
+  check('P9 area', Math.abs(sheet.totalArea - home.totalArea) < 1e-9);
+  check('P9 load', Math.abs(sheet.totalLoadW - home.totalLoadAtCoeff) < 1e-9);
+  check('P9 units', sheet.totalUnits === home.rooms.reduce((s, r) => s + r.unitCount, 0));
+  check('P9 unitW', sheet.totalUnitW === home.totalTierW);
+  check('P9 outdoor', sheet.outdoorSuggestedW === home.outdoorSuggestedW);
+  check('P9 company', sheet.companyName === 'Test Co');
+  for (let k = 0; k < n; k++) {
+    check('P9 row load', Math.abs(sheet.rows[k].loadW - home.rooms[k].loadAtCoeff) < 1e-9);
+    check('P9 row label', sheet.rows[k].unitLabel === home.rooms[k].tierLabel);
+  }
+}
 
 // Sample-data sanity: the shipped demo must show exactly the values the
 // video script, Devpost description, and blog post promise.

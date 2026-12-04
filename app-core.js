@@ -217,6 +217,65 @@ export function recommendSystem({
 
 // ---------- Sample data (desensitized, from field patterns) ----------
 
+// Floor-plan presets for on-site demos: typical room sizes, editable after
+// loading. Room names are Chinese because the sheet goes to customers.
+export const PRESETS = [
+  {
+    id: 'two-bed',
+    label: '两室一厅',
+    rooms: [
+      { name: '客厅', lengthM: 4.5, widthM: 3.6 },
+      { name: '主卧', lengthM: 3.8, widthM: 3.3 },
+      { name: '次卧', lengthM: 3.2, widthM: 2.9 },
+    ],
+  },
+  {
+    id: 'three-bed',
+    label: '三室两厅',
+    rooms: [
+      { name: '客厅', lengthM: 5.2, widthM: 4.0 },
+      { name: '主卧', lengthM: 4.5, widthM: 3.6 },
+      { name: '次卧', lengthM: 3.8, widthM: 3.2 },
+      { name: '书房', lengthM: 3.2, widthM: 2.8 },
+    ],
+  },
+  {
+    id: 'four-bed',
+    label: '四室两厅',
+    rooms: [
+      { name: '客厅', lengthM: 5.6, widthM: 4.2 },
+      { name: '主卧', lengthM: 4.8, widthM: 3.8 },
+      { name: '次卧', lengthM: 3.8, widthM: 3.2 },
+      { name: '儿童房', lengthM: 3.4, widthM: 3.0 },
+      { name: '书房', lengthM: 3.2, widthM: 2.8 },
+    ],
+  },
+];
+
+// One-page sizing sheet data for the customer export. Pure aggregation of a
+// sizeHome() result; totals must always match the sizing table exactly.
+export function exportSheetData(home, companyName = '') {
+  const rows = home.rooms.map((r) => ({
+    name: r.name,
+    area: r.area,
+    loadW: r.loadAtCoeff,
+    unitLabel: r.tierLabel,
+    unitCount: r.unitCount,
+    unitW: r.tierW,
+    pi: wToPi(r.tierW),
+  }));
+  return {
+    companyName,
+    coeffWPerM2: home.coeffWPerM2,
+    rows,
+    totalArea: home.totalArea,
+    totalLoadW: home.totalLoadAtCoeff,
+    totalUnits: rows.reduce((s, r) => s + r.unitCount, 0),
+    totalUnitW: home.totalTierW,
+    outdoorSuggestedW: home.outdoorSuggestedW,
+  };
+}
+
 export const SAMPLE_ROOMS = [
   { name: 'Living room', lengthM: 5.2, widthM: 4.0 },
   { name: 'Master bedroom', lengthM: 4.5, widthM: 3.6 },

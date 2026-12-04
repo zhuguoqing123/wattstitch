@@ -54,7 +54,7 @@
   h2 .zh { font-size: 14px; color: var(--muted); font-weight: 400; margin-left: 8px; }
   .lede { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
   .room-row {
-    display: grid; grid-template-columns: 1.4fr .7fr .7fr auto; gap: 10px;
+    display: grid; grid-template-columns: minmax(0, 1.4fr) .7fr .7fr auto; gap: 10px;
     align-items: end; margin-bottom: 10px;
   }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
@@ -76,6 +76,7 @@
   table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
   th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   th:first-child, td:first-child { text-align: left; }
+  td:first-child { overflow-wrap: anywhere; min-width: 84px; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
   .summary {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px;
@@ -125,14 +126,42 @@
   .verdict .pick { font-size: 19px; font-weight: 700; color: var(--teal-dark); }
   .verdict ul { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
   footer { color: var(--muted); font-size: 13px; padding: 6px 0 36px; text-align: center; }
+  .preset-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+  .preset-row .preset-label { font-size: 13px; color: var(--muted); }
+  .export-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-top: 18px; }
+  .export-row .company-field { flex: 1 1 220px; }
+  .sheet {
+    display: none; margin-top: 18px; border: 1.5px solid var(--teal); border-radius: 12px;
+    padding: 22px; background: #fff;
+  }
+  .sheet.show { display: block; }
+  .sheet .sheet-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 2px solid var(--teal); padding-bottom: 10px; }
+  .sheet .sheet-company { font-size: 20px; font-weight: 800; color: var(--teal-dark); }
+  .sheet .sheet-title { font-size: 15px; font-weight: 700; }
+  .sheet .sheet-date { font-size: 12px; color: var(--muted); }
+  .sheet table { margin-top: 10px; }
+  .sheet .sheet-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+  .sheet .sheet-foot { font-size: 12px; color: var(--muted); margin-top: 12px; }
+  @media print {
+    body { background: #fff; }
+    header, main section, footer { display: none !important; }
+    #sizing { display: block !important; border: none; padding: 0; }
+    #sizing > *:not(.sheet) { display: none !important; }
+    .sheet { display: block !important; border: none; margin: 0; padding: 0; }
+  }
   @media (max-width: 720px) {
     .compare { grid-template-columns: 1fr; }
-    .room-row { grid-template-columns: 1fr .6fr .6fr auto; }
+    .room-row { grid-template-columns: minmax(0, 1fr) .6fr .6fr auto; gap: 8px; }
+    td:first-child { min-width: 72px; font-size: 13px; }
     .bar-row { grid-template-columns: 96px 1fr 84px; gap: 8px; font-size: 13px; }
     h1 { font-size: 28px; }
     .wrap { padding: 0 14px; }
     .stat .v { font-size: 20px; }
     th, td { padding: 8px 6px; font-size: 13px; }
+    /* On phones the load-range column crowds out the unit pick; the design
+       load at the chosen coefficient is the number that matters on site. */
+    #sizing .table-scroll th:nth-child(3), #sizing .table-scroll td:nth-child(3) { display: none; }
+    .sheet th, .sheet td { font-size: 13px; padding: 8px 5px; }
     .meter-readout .big { font-size: 24px; }
     section { padding: 18px; }
   }
@@ -170,6 +199,13 @@
       <span class="coeff-val" id="coeff-val">220 W/m²</span>
     </div>
 
+    <div class="preset-row" role="group" aria-label="Floor-plan presets">
+      <span class="preset-label">户型预设 Presets:</span>
+      <button type="button" data-preset="two-bed">两室一厅</button>
+      <button type="button" data-preset="three-bed">三室两厅</button>
+      <button type="button" data-preset="four-bed">四室两厅</button>
+    </div>
+
     <div id="rooms"></div>
     <div class="btn-row">
       <button id="add-room" type="button">+ Add room</button>
@@ -193,6 +229,16 @@
     <p class="note">Drag the coefficient down for shaded or north-facing rooms and watch every pick update.
       Rooms marked <span class="split-flag">split</span> need more than one indoor unit at this coefficient.
       This is a sizing aid, not a substitute for a full heat-load calculation.</p>
+
+    <div class="export-row">
+      <div class="company-field">
+        <label for="company-name">公司名 Company (on the sheet)</label>
+        <input type="text" id="company-name" value="宁波渭华暖通">
+      </div>
+      <button id="export-sheet" type="button" class="primary">导出选型单 Export sheet</button>
+      <button id="print-sheet" type="button">打印 / 保存 PDF</button>
+    </div>
+    <div class="sheet" id="sheet" aria-label="Sizing sheet"></div>
   </section>
 
   <!-- ============ 2 · Meter truth ============ -->
@@ -295,6 +341,7 @@
 <script type="module">
 import {
   sizeHome, meterTruth, recommendSystem, wToPi,
+  PRESETS, exportSheetData,
   SAMPLE_ROOMS, SAMPLE_READINGS,
 } from './app-core.js';
 
@@ -340,7 +387,7 @@ function renderSizing() {
       <td>${fmt(r.area, 1)} m²</td>
       <td>${fmt(r.loadMin)}–${fmt(r.loadMax)} W</td>
       <td>${fmt(r.loadAtCoeff)} W</td>
-      <td><strong>${r.tierLabel}</strong> · ${fmt(r.tierW)} W · ≈${wToPi(r.tierW).toFixed(1)} pi</td>
+      <td><strong>${r.tierLabel}</strong><br>${fmt(r.tierW)} W · ≈${wToPi(r.tierW).toFixed(1)} pi</td>
     </tr>`).join('');
   $('sum-area').textContent = `${fmt(home.totalArea, 1)} m²`;
   $('sum-load').textContent = `${fmt(home.totalLoadAtCoeff)} W`;
@@ -349,7 +396,64 @@ function renderSizing() {
   const va = $('verdict-area');
   if (document.activeElement !== va) va.value = Math.round(home.totalArea);
   renderVerdict();
+  if (sheetShown) renderSheet();
 }
+
+// ---------- Export sheet ----------
+let sheetShown = false;
+
+function renderSheet() {
+  const sheet = exportSheetData(sizeHome(rooms, coeff), $('company-name').value.trim());
+  const today = new Date().toISOString().slice(0, 10);
+  $('sheet').innerHTML = `
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-company">${esc(sheet.companyName) || 'WattStitch'}</div>
+        <div class="sheet-title">中央空调选型单 · Sizing sheet</div>
+      </div>
+      <div class="sheet-date">${today} · 按 ${sheet.coeffWPerM2} W/m² 估算</div>
+    </div>
+    <table aria-label="Exported sizing sheet">
+      <thead><tr><th>房间 Room</th><th>面积 Area</th><th>设计负荷 Load</th><th>推荐内机 Unit</th></tr></thead>
+      <tbody>
+        ${sheet.rows.map(r => `
+          <tr>
+            <td>${esc(r.name) || 'Room'}</td>
+            <td>${fmt(r.area, 1)} m²</td>
+            <td>${fmt(r.loadW)} W</td>
+            <td><strong>${r.unitLabel}</strong><br>${fmt(r.unitW)} W · ≈${r.pi.toFixed(1)} 匹</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+    <div class="sheet-totals">
+      <div class="stat"><div class="k">总面积 Total area</div><div class="v">${fmt(sheet.totalArea, 1)} m²</div></div>
+      <div class="stat"><div class="k">总设计负荷 Design load</div><div class="v">${fmt(sheet.totalLoadW)} W</div></div>
+      <div class="stat"><div class="k">内机台数 Indoor units</div><div class="v">${sheet.totalUnits} 台</div><div class="s">合计 ${fmt(sheet.totalUnitW)} W</div></div>
+      <div class="stat"><div class="k">建议外机 Outdoor</div><div class="v">${fmt(sheet.outdoorSuggestedW)} W</div><div class="s">同时使用系数 0.85</div></div>
+    </div>
+    <p class="sheet-foot">选型按 180–220 W/m² 经验区间估算（本单取 ${sheet.coeffWPerM2} W/m²），内机按标准型号 18/22/25/28/32/36 就近向上匹配；1 匹 ≈ 2500 W。最终方案以现场勘测与正式负荷计算为准。Generated by WattStitch.</p>`;
+}
+
+$('export-sheet').addEventListener('click', () => {
+  sheetShown = true;
+  $('sheet').classList.add('show');
+  renderSheet();
+  $('sheet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('print-sheet').addEventListener('click', () => {
+  if (!sheetShown) $('export-sheet').click();
+  window.print();
+});
+$('company-name').addEventListener('input', () => { if (sheetShown) renderSheet(); });
+
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const preset = PRESETS.find(p => p.id === btn.dataset.preset);
+    if (!preset) return;
+    rooms = preset.rooms.map(r => ({ ...r }));
+    renderRoomInputs(); renderSizing();
+  });
+});
 
 $('coeff').addEventListener('input', () => {
   coeff = parseInt($('coeff').value, 10) || 220;
